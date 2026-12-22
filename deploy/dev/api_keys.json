@@ -1,0 +1,4 @@
+[
+  {"sha256": "65b3a90143065fc3226fdf1644970181e590720c72ee5b4eaa1da473ca60879f", "tenant_id": "demo-free", "plan": "free"},
+  {"sha256": "c7a9acf700cf94c67590e5aac627a7fe78acbc313d108cce3a4dfe228854ddb5", "tenant_id": "demo-pro", "plan": "pro"}
+]

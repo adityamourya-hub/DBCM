@@ -1,0 +1,19 @@
+{
+  "name": "robust-multiload-bracket",
+  "physics": {
+    "type": "linear_elasticity",
+    "grid": {"nelx": 60, "nely": 30},
+    "supports": [{"where": {"kind": "edge", "edge": "left"}}],
+    "load_cases": [
+      {"name": "vertical", "forces": [{"where": {"kind": "point", "x": 60, "y": 15}, "fy": -1.0}]},
+      {"name": "axial", "forces": [{"where": {"kind": "point", "x": 60, "y": 15}, "fx": 1.5}]},
+      {"name": "top_corner", "forces": [{"where": {"kind": "point", "x": 60, "y": 30}, "fy": -0.6}]}
+    ]
+  },
+  "design": {"filter_radius": 1.8},
+  "objective": {"type": "worst_case_compliance"},
+  "constraints": {"volume_fraction": 0.4},
+  "optimizer": {"max_iter": 210},
+  "generation": {"n_candidates": 3, "seed": 1},
+  "verification": {"mc_samples": 16}
+}

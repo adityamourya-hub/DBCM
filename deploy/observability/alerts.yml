@@ -1,0 +1,54 @@
+groups:
+  - name: dbcm-slo
+    rules:
+      - alert: DbcmApiDown
+        expr: up{job="dbcm-api"} == 0
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: DBCM API target down
+          runbook: docs/runbook.md#api-down
+
+      - alert: DbcmApiHigh5xxRate
+        expr: |
+          sum(rate(dbcm_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(dbcm_http_requests_total[5m])), 1e-9) > 0.01
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: More than 1% of API requests fail (availability SLO burn)
+          runbook: docs/runbook.md#elevated-5xx
+
+      - alert: DbcmApiLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(dbcm_http_request_duration_seconds_bucket{route!="/metrics"}[5m]))) > 0.5
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: API p95 latency above 500 ms
+          runbook: docs/runbook.md#slow-api
+
+      - alert: DbcmQueueBacklog
+        expr: max(dbcm_queue_depth) > 50
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: More than 50 jobs queued for 15 minutes (scale-out not keeping up)
+          runbook: docs/runbook.md#queue-backlog
+
+      - alert: DbcmJobFailureRatio
+        expr: |
+          sum(rate(dbcm_jobs_finished_total{status="failed"}[30m]))
+            / clamp_min(sum(rate(dbcm_jobs_finished_total[30m])), 1e-9) > 0.05
+        for: 30m
+        labels: {severity: ticket}
+        annotations:
+          summary: More than 5% of jobs failing
+          runbook: docs/runbook.md#job-failures
+
+      - alert: DbcmStaleJobsRecovered
+        expr: increase(dbcm_stale_jobs_recovered_total[1h]) > 3
+        labels: {severity: ticket}
+        annotations:
+          summary: Workers are dying mid-job (OOM-kill or node loss suspected)
+          runbook: docs/runbook.md#stale-jobs

@@ -1,0 +1,8 @@
+# Numerical core changes need a numerics reviewer; deployment changes need platform/SRE review.
+/src/dbcm/core/          @org/numerics
+/src/dbcm/physics/       @org/numerics
+/src/dbcm/optim/         @org/numerics
+/src/dbcm/verification/  @org/numerics @org/engineering-qa
+/src/dbcm/service/       @org/platform
+/deploy/                 @org/platform
+/.github/                @org/platform

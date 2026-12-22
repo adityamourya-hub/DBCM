@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dbcm"
+dynamic = ["version"]
+description = "Physics-constrained generative design with Dirac-bracket constrained minimax (DBCM): differentiable solvers, constraint-satisfying optimizers, screening-level verification and a multi-tenant job service."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "DBCM Platform Team" }]
+keywords = ["topology optimization", "generative design", "adjoint", "constrained optimization", "dirac bracket", "physics-informed"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Physics",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "pydantic>=2.5",
+]
+
+[project.optional-dependencies]
+service = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "sqlalchemy>=2.0",
+  "prometheus-client>=0.19",
+]
+postgres = ["psycopg[binary]>=3.1"]
+viz = ["matplotlib>=3.7"]
+dev = [
+  "pytest>=7.4",
+  "pytest-cov>=4.1",
+  "httpx>=0.25",
+  "ruff>=0.4",
+  "mypy>=1.8",
+  "pyyaml>=6.0",
+]
+all = ["dbcm[service,postgres,viz,dev]"]
+
+[project.scripts]
+dbcm = "dbcm.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "dbcm._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+  "slow: long-running numerical tests (deselect with -m 'not slow')",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
+ignore = [
+  "N802", "N803", "N806",  # math notation: K, U, F, J, C are conventional names
+  "E741",                   # 'l' in index loops
+  "RUF001", "RUF002", "RUF003",  # unicode math symbols in docstrings
+  "B008",                   # FastAPI Depends() in defaults
+  "N815",                   # physics symbols (E0, Emin, kmin) as dataclass fields
+  "N818",                   # domain exception names (StopRequested, JobCancelled)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"examples/*" = ["E402"]
+"tests/*" = ["RUF012"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+no_implicit_optional = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["dbcm"]
+known-local-folder = ["conftest", "tests_helpers"]

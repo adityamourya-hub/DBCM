@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dbcm-worker
+  labels: {app.kubernetes.io/name: dbcm, app.kubernetes.io/component: worker}
+spec:
+  replicas: 1                      # managed by the KEDA ScaledObject below
+  selector:
+    matchLabels: {app.kubernetes.io/name: dbcm, app.kubernetes.io/component: worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: dbcm, app.kubernetes.io/component: worker}
+    spec:
+      serviceAccountName: dbcm
+      # workers finish (or cancel) their current job on SIGTERM; give long jobs time to drain
+      terminationGracePeriodSeconds: 1800
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: ghcr.io/example/dbcm-platform:latest
+          args: ["worker", "--metrics-port", "9100"]
+          ports: [{name: metrics, containerPort: 9100}]
+          envFrom: [{configMapRef: {name: dbcm-config}}]
+          env:
+            - name: DBCM_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: dbcm-secrets, key: database-url}}
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {memory: 4Gi}        # no CPU limit: avoid CFS throttling of solver hot loops
+          livenessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dbcm-worker-metrics
+  labels: {app.kubernetes.io/name: dbcm, app.kubernetes.io/component: worker}
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: dbcm, app.kubernetes.io/component: worker}
+  ports: [{name: metrics, port: 9100, targetPort: metrics}]
+---
+# Scale workers on queue depth straight from PostgreSQL (requires KEDA).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: dbcm-worker
+spec:
+  scaleTargetRef: {name: dbcm-worker}
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  pollingInterval: 15
+  cooldownPeriod: 600
+  triggers:
+    - type: postgresql
+      metadata:
+        query: "SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'running')"
+        targetQueryValue: "1"
+      authenticationRef: {name: dbcm-keda-pg}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: dbcm-keda-pg
+spec:
+  secretTargetRef:
+    - {parameter: connection, name: dbcm-secrets, key: keda-pg-connection}

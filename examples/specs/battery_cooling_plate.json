@@ -1,0 +1,17 @@
+{
+  "name": "battery-cooling-plate-conductor-layout",
+  "physics": {
+    "type": "heat_conduction",
+    "grid": {"nelx": 60, "nely": 60},
+    "material": {"k0": 1.0, "kmin_ratio": 0.001, "penal": 3.0},
+    "fixed": [{"where": {"kind": "edge", "edge": "left", "start": 0.45, "end": 0.55}, "value": 0.0}],
+    "uniform_source": 0.01
+  },
+  "design": {"filter_radius": 1.5},
+  "objective": {"type": "compliance"},
+  "constraints": {"volume_fraction": 0.3},
+  "optimizer": {"max_iter": 150},
+  "generation": {"n_candidates": 3, "seed": 11},
+  "verification": {"mc_samples": 16},
+  "tags": {"domain": "battery-thermal"}
+}

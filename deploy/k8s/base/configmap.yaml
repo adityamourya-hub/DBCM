@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dbcm-config
+data:
+  DBCM_ENVIRONMENT: "k8s"
+  DBCM_LOG_JSON: "true"
+  DBCM_LOG_LEVEL: "INFO"
+  DBCM_WORKER_POLL_SECONDS: "2"
+  DBCM_HEARTBEAT_TIMEOUT_SECONDS: "300"
+  DBCM_MAX_ATTEMPTS: "3"
+  DBCM_API_KEYS_FILE: "/etc/dbcm/secrets/api-keys.json"

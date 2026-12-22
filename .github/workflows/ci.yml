@@ -1,0 +1,97 @@
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[service,dev]"
+      - run: ruff check src tests
+      - run: mypy src/dbcm
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}", cache: pip}
+      - run: pip install -e ".[service,dev]"
+      - run: pytest --cov=dbcm --cov-report=xml --cov-report=term-missing
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.12'
+        with: {name: coverage, path: coverage.xml}
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: dbcm, POSTGRES_PASSWORD: dbcm, POSTGRES_DB: dbcm}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dbcm" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DBCM_TEST_DATABASE_URL: postgresql+psycopg://dbcm:dbcm@localhost:5432/dbcm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[service,postgres,dev]"
+      - run: pytest tests/test_store.py tests/test_api.py
+
+  k8s-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render and schema-validate overlays
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          for o in dev prod; do
+            kubectl kustomize deploy/k8s/overlays/$o > rendered-$o.yaml
+            ./kubeconform -strict -ignore-missing-schemas -summary rendered-$o.yaml
+          done
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    permissions: {contents: read, security-events: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: dbcm-platform:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test container
+        run: |
+          docker run --rm dbcm-platform:ci version
+          docker run --rm -v "$PWD/examples/specs:/specs:ro" dbcm-platform:ci validate /specs/cantilever_bracket.json
+      - uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: dbcm-platform:ci
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      - uses: github/codeql-action/upload-sarif@v3
+        with: {sarif_file: trivy.sarif}
+      - uses: anchore/sbom-action@v0
+        with: {image: "dbcm-platform:ci", format: spdx-json, output-file: sbom.spdx.json}

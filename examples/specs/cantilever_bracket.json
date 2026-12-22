@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "name": "cantilever-bracket-lightweighting",
+  "physics": {
+    "type": "linear_elasticity",
+    "grid": {"nelx": 80, "nely": 40, "element_size": 1.0, "thickness": 1.0},
+    "material": {"E0": 1.0, "Emin_ratio": 1e-9, "nu": 0.3, "penal": 3.0},
+    "supports": [{"where": {"kind": "edge", "edge": "left"}, "components": ["x", "y"]}],
+    "load_cases": [
+      {"name": "tip_down", "forces": [{"where": {"kind": "point", "x": 80, "y": 20}, "fy": -1.0}]}
+    ]
+  },
+  "design": {"kind": "density", "filter_radius": 2.0},
+  "objective": {"type": "compliance"},
+  "constraints": {"volume_fraction": 0.4},
+  "optimizer": {"method": "auto", "max_iter": 150},
+  "generation": {"n_candidates": 4, "prior": "random_field", "seed": 7},
+  "verification": {"mc_samples": 16},
+  "tags": {"program": "demo", "domain": "aerospace-bracket"}
+}
