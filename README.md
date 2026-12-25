@@ -1,117 +1,84 @@
-# DBCM Platform — physics-constrained generative design
+# DBCM
 
-AI-assisted generation of **constraint-satisfying design candidates** for structures, thermal
-systems, fields and manufacturing processes. You submit a design study; the platform generates
-a diverse portfolio of candidates and refines each one against a differentiable physics solver
-with exact constraint enforcement. It then checks every candidate independently and returns them
-ranked, each with a screening-level verification report.
+A Python package for constrained design optimization on 2-D physics models. A job specification describes geometry, loads, material and constraints. The pipeline generates starting designs, optimizes each against an adjoint-differentiated solver, re-checks the results with separate analyses and returns a ranked list. An optional service exposes the same pipeline through an HTTP API and a database-backed job queue.
 
-> **Not a certification tool.** Results are reported at the fidelity of the platform's own
-> discretization. Every report carries `"certification": "NOT_CERTIFIED"`. Before any
-> engineering use you still need independent high-fidelity solver validation, uncertainty
-> bounds, physical testing and the applicable domain standards. See
-> [docs/verification_and_certification.md](docs/verification_and_certification.md).
+Results are screening-level. Every report carries `"certification": "NOT_CERTIFIED"`, and the code has no certified state. The models are two-dimensional, linear and static, and have not been validated against experiment or an external solver.
 
-![generative portfolio](docs/images/cantilever_bracket_candidates.png)
+Status: version-controlled baseline, tested locally. The container, Kubernetes, Slurm and monitoring configurations are provided as templates and are not known to have been deployed.
 
-## What is in the box
+## Scope
 
-| Layer | Implemented | Module |
-|---|---|---|
-| **Dirac-bracket core** | Poisson/Dirac brackets, constraint matrix *C*, oblique projector *P_D*, **second-class vs first-class classification**, constrained Hamiltonian integrator (RK4 + retraction), method-selection policy | `dbcm.core` |
-| **Differentiable physics** (adjoint gradients, all checked against finite differences) | 2-D linear elasticity (SIMP, compliance, linear functionals, von Mises p-norm), orthotropic composites with **fiber steering**, scalar diffusion family: **heat conduction / electrostatics / Darcy flow**, bond-constrained **molecular dynamics** (Dirac flow + independent RATTLE), uncertainty-aware **surrogate** with a validity-domain check | `dbcm.physics` |
-| **Design parameterization** | density with min-length-scale filter, Heaviside projection, passive solid/void regions; fiber-angle fields; normalized process parameters | `dbcm.design` |
-| **Generative priors** | Gaussian random fields (portfolio exploration), learned PCA prior (encode/decode/sample) | `dbcm.design.generators` |
-| **Constraint enforcement** | spectral **projected gradient** (feasible at every iterate), optimality criteria, **augmented Lagrangian** (PHR), **robust minimax** over load scenarios | `dbcm.optim` |
-| **Verification** | solver residual, constraint margins, volume-preserving 0/1 threshold re-analysis, 2× mesh refinement, load-path connectivity, grayness, Monte Carlo material/load uncertainty, surrogate cross-validation and extrapolation | `dbcm.verification` |
-| **Pipeline** | versioned JSON job spec → generate → refine → deduplicate → verify → rank, with provenance (spec hash, versions, seed) | `dbcm.pipeline` |
-| **SaaS / HPC service** | FastAPI, API-key tenancy, plan quotas, usage metering, idempotent submission, durable queue (SQLite/PostgreSQL, `SKIP LOCKED`), heartbeat/stale-job recovery, cancellation, Prometheus metrics, JSON logs | `dbcm.service` |
-| **Ops** | Dockerfile (non-root, multi-stage), Compose stack, Kustomize (HPA, KEDA queue-depth autoscaling, PDB, NetworkPolicies, ServiceMonitor), Slurm batch + burst workers, CI/CD with image scan, SBOM and provenance | `deploy/`, `.github/` |
-
-### Where the Dirac bracket is used — and where it is not
-
-The policy engine (`dbcm.core.policy`) applies a Dirac correction **only** to Hamiltonian
-dynamics whose constraints are **second class**, i.e. where `C_ab = {Φ_a, Φ_b}` is invertible.
-Constrained molecular dynamics with rigid bonds is one such case. First-class or mixed
-constraint sets are detected and refused. Static design optimization has no symplectic
-structure, so it is routed to projection or multiplier methods, and every job result says so
-in `method.warnings`. Details are in [docs/theory.md](docs/theory.md).
-
-## Quick start
-
-```bash
-pip install -e ".[all]"            # Python ≥ 3.10
-make check                         # ruff + mypy + 86 tests
-dbcm validate examples/specs/cantilever_bracket.json
-dbcm run examples/specs/cantilever_bracket.json -o out --plot
-```
-
-```
-cantilever-bracket-lightweighting  method=projected_gradient  elapsed=28.7s
-rank  status                 objective  iters  converged
-   1  PASSED_SCREENING          86.528     92  True
-   2  PASSED_SCREENING          92.882    150  False
-   ...
-certification: NOT_CERTIFIED — Screening-level result ...
-```
-
-### Run the service
-
-```bash
-make serve                                        # API + 2 in-process workers, SQLite (dev)
-# or the production-like stack: API, 2 workers, PostgreSQL, Prometheus, Grafana
-docker compose up -d --build
-DBCM_API_KEY=dbcm_demo_pro_key python examples/06_api_client.py examples/specs/cantilever_bracket.json
-```
-
-| Endpoint | Purpose |
+| Package | Contents |
 |---|---|
-| `POST /v1/specs/validate` | dry run: schema, plan limits, chosen method (no compute) |
-| `POST /v1/jobs` | submit (`Idempotency-Key` supported) → `202` + `Location` |
-| `GET /v1/jobs`, `GET /v1/jobs/{id}` | list / status and progress |
-| `GET /v1/jobs/{id}/result` | ranked candidates + verification reports |
-| `POST /v1/jobs/{id}/cancel` | cancel queued or running jobs |
-| `GET /v1/account` | plan limits and metered usage this month |
-| `GET /healthz`, `/readyz`, `/metrics` | ops |
+| `dbcm.physics` | Plane-stress elasticity with SIMP interpolation, orthotropic composites with fibre angles, steady diffusion (heat, electrostatics, Darcy flow), bond-constrained molecular dynamics, a regression surrogate with a validity check |
+| `dbcm.design` | Density filters, Heaviside projection, fixed solid and void regions, Gaussian random-field and PCA generators |
+| `dbcm.optim` | Projected gradient, optimality criteria, augmented Lagrangian, minimax over load cases |
+| `dbcm.core` | Poisson and Dirac brackets, constraint classification, constrained Hamiltonian integration, method selection |
+| `dbcm.verification` | Residual, constraint margins, thresholded re-analysis, mesh refinement, connectivity, Monte Carlo sensitivity |
+| `dbcm.pipeline` | Versioned job specification, builder and runner |
+| `dbcm.service` | FastAPI application, API keys, quotas, queue, workers, metrics |
 
-Interactive OpenAPI docs are served at `/docs`. See [docs/api.md](docs/api.md).
+"Generative" here means sampling starting fields from a random field or a fitted PCA basis. No deep generative model is involved.
 
-## Example results
+## Method selection
 
-| | |
-|---|---|
-| ![](docs/images/optimizer_comparison.png) | ![](docs/images/robust_minimax.png) |
-| Constraint-enforcement strategies on the MBB beam | Worst-case (minimax) vs weighted-sum design |
-| ![](docs/images/battery_cooling_plate_candidates.png) | ![](docs/images/dirac_pendulum.png) |
-| Battery cooling-plate conductor layouts (flagged `NEEDS_REVIEW`: thin branch tips disconnect after thresholding) | Dirac flow vs RATTLE vs reduced dynamics |
+`dbcm.core.policy` chooses the constraint treatment from the structure of the problem.
 
-Regenerate all figures with `make examples`.
+- Linear constraints use Euclidean projection, so every iterate is feasible.
+- Nonlinear constraints use an augmented Lagrangian, and feasibility holds only to a tolerance at convergence.
+- A Dirac bracket is applied only to Hamiltonian dynamics whose constraints are second class, meaning that the matrix of constraint brackets is invertible. First-class and mixed sets are rejected.
 
-## Repository layout
+Despite the package name, static design problems have no symplectic structure and never use the Dirac correction. Job results state this explicitly. See [docs/theory.md](docs/theory.md).
 
-```
-src/dbcm/        core · physics · design · optim · problems · verification · pipeline · service · cli
-tests/           86 tests: bracket identities, adjoint-vs-FD checks, patch tests, optimizer KKT,
-                 pipeline determinism, atomic queue claims, API tenancy/quotas
-examples/        runnable scripts + job specs (aerospace bracket, battery plate, composite, …)
-notebooks/       the original DBCM notebook
-deploy/          k8s (Kustomize + KEDA), observability, HPC (Slurm), dev secrets
-docs/            theory · architecture · API · V&V and certification · product/business ·
-                 runbook · security · roadmap · ADRs
-```
+## Usage
+
+Python 3.10 or newer.
+
+    pip install -e ".[all]"
+    make check                         # ruff, mypy, 86 tests
+    dbcm validate examples/specs/cantilever_bracket.json
+    dbcm run examples/specs/cantilever_bracket.json -o out --plot
+
+The core needs only NumPy, SciPy and pydantic. `pip install -e .` omits the service, and its tests then fail to import.
+
+The bracket example has 3,200 cells and four candidates and takes about 40 s on one core. Two of its four candidates reach the iteration limit without converging and still pass screening, so read the `converged` column as well as the status.
+
+![Candidates for the bracket example](docs/images/cantilever_bracket_candidates.png)
+
+Runs are deterministic for a given specification, seed and set of library versions. The result records the specification hash, versions and seed.
+
+## Verification of results
+
+Each candidate is reported as `PASSED_SCREENING`, `NEEDS_REVIEW` or `FAILED`.
+
+- A solver residual above 1e-8, a violated constraint, or a surrogate used outside its training range is a failure.
+- Loss of performance after thresholding to solid and void, sensitivity to a mesh refined by two, disconnected regions, intermediate densities and stress under sampled uncertainty lead to review.
+
+The uncertainty model is assumed, not calibrated. The checks reuse the package's own solver, so they detect numerical problems but not modelling errors shared by both analyses. The complete list is in [docs/verification_and_certification.md](docs/verification_and_certification.md).
+
+The test suite checks adjoint gradients against finite differences, element patch tests, bracket identities, optimizer optimality conditions, pipeline determinism, queue claims and tenant isolation.
+
+## Service
+
+    make serve                         # API and two in-process workers on SQLite
+    docker compose up -d --build       # API, workers, PostgreSQL, Prometheus, Grafana
+
+API processes validate and enqueue. Workers claim jobs with `FOR UPDATE SKIP LOCKED` on PostgreSQL, send heartbeats and record usage. Stale jobs are recovered. The database is the only queue, a tradeoff recorded in [ADR-0003](docs/adr/0003-postgres-as-queue.md). SQLite is for development and single-node use.
+
+Endpoints are documented in [docs/api.md](docs/api.md) and at `/docs` on a running server. The keys in `deploy/dev/api_keys.json` are public examples and must not be used in a deployment.
+
+## Limitations
+
+- Structured 2-D grids only. No contact, plasticity, buckling, fatigue, dynamics or thermal stress.
+- Worst-case objectives support linear constraints only.
+- No CAD output. Results are density or angle fields.
+- Topology optimization is non-convex. Ranking compares the candidates found and does not bound the distance to an optimum.
+- Molecular dynamics and brackets are available from Python and are not part of the design pipeline.
 
 ## Documentation
 
-* [Theory](docs/theory.md): brackets, projectors, when Dirac applies, optimizers, minimax
-* [Architecture](docs/architecture.md): components, job lifecycle, scaling, data model
-* [API](docs/api.md): job spec schema and endpoints
-* [Verification & certification](docs/verification_and_certification.md): what a report means, and what it does not mean
-* [Product & business](docs/product_and_business.md): use cases, plans, unit economics, go-to-market
-* [Runbook](docs/runbook.md): SLOs, alerts, incident procedures
-* [Security](docs/security.md): threat model, tenancy, export-control considerations
-* [Roadmap](docs/roadmap.md) and [ADRs](docs/adr/)
+[Architecture](docs/architecture.md), [theory](docs/theory.md), [API](docs/api.md), [runbook](docs/runbook.md), [security](docs/security.md), [roadmap](docs/roadmap.md), [decision records](docs/adr).
 
 ## License
 
-Apache-2.0 (open core). See [docs/product_and_business.md](docs/product_and_business.md) for how
-the commercial service layers on top.
+Apache-2.0. See [LICENSE](LICENSE).
